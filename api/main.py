@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 import uvicorn
 import os
-from schema import StudentFeatures, PredictionResponse
+from .schema import StudentFeatures, PredictionResponse
 
 app = FastAPI(
     title="🎓 Student Dropout Prediction API",
@@ -20,14 +20,23 @@ app.add_middleware(
     allow_headers=["*"]
 )
 
+# Global variables for model artifacts
+model = None
+scaler = None
+feature_names = None
+
 # ─── Load model & scaler at startup ─────────────────────
 @app.on_event("startup")
 def load_artifacts():
     global model, scaler, feature_names
-    model = joblib.load("../models/model.pkl")
-    scaler = joblib.load("../models/scaler.pkl")
-    feature_names = joblib.load("../models/feature_names.pkl")
-    print("✅ Model loaded successfully")
+    try:
+        model = joblib.load("models/model.pkl")
+        scaler = joblib.load("models/scaler.pkl")
+        feature_names = joblib.load("models/feature_names.pkl")
+        print("✅ Model loaded successfully")
+    except Exception as e:
+        print(f"❌ Failed to load model: {e}")
+        raise
 
 # ─── Health Check ────────────────────────────────────────
 @app.get("/health")
@@ -37,33 +46,45 @@ def health():
 # ─── Predict Endpoint ────────────────────────────────────
 @app.post("/predict", response_model=PredictionResponse)
 def predict(student: StudentFeatures, student_id: str = "STU001"):
+    if model is None or scaler is None or feature_names is None:
+        raise HTTPException(status_code=500, detail="Model not loaded")
+
     try:
         # Build input dict matching training features
         input_dict = {
-            "Age at enrollment": student.Age_at_enrollment,
+            "Marital status": 1,  # Default single
             "Application mode": student.Application_mode,
             "Application order": student.Application_order,
             "Course": student.Course,
             "Daytime/evening attendance\t": student.Daytime_evening_attendance,
             "Previous qualification": student.Previous_qualification,
+            "Previous qualification (grade)": 0,  # Not provided in API
             "Nacionality": student.Nationality,
             "Mother's qualification": student.Mothers_qualification,
             "Father's qualification": student.Fathers_qualification,
             "Mother's occupation": student.Mothers_occupation,
             "Father's occupation": student.Fathers_occupation,
+            "Admission grade": 0,  # Not provided in API
             "Displaced": student.Displaced,
             "Educational special needs": student.Educational_special_needs,
             "Debtor": student.Debtor,
             "Tuition fees up to date": student.Tuition_fees_up_to_date,
             "Gender": student.Gender,
             "Scholarship holder": student.Scholarship_holder,
+            "Age at enrollment": student.Age_at_enrollment,
             "International": student.International,
+            "Curricular units 1st sem (credited)": 0,  # Not provided in API
             "Curricular units 1st sem (enrolled)": student.Curricular_units_1st_sem_enrolled,
+            "Curricular units 1st sem (evaluations)": 0,  # Not provided in API
             "Curricular units 1st sem (approved)": student.Curricular_units_1st_sem_approved,
             "Curricular units 1st sem (grade)": student.Curricular_units_1st_sem_grade,
+            "Curricular units 1st sem (without evaluations)": 0,  # Not provided in API
+            "Curricular units 2nd sem (credited)": 0,  # Not provided in API
             "Curricular units 2nd sem (enrolled)": student.Curricular_units_2nd_sem_enrolled,
+            "Curricular units 2nd sem (evaluations)": 0,  # Not provided in API
             "Curricular units 2nd sem (approved)": student.Curricular_units_2nd_sem_approved,
             "Curricular units 2nd sem (grade)": student.Curricular_units_2nd_sem_grade,
+            "Curricular units 2nd sem (without evaluations)": 0,  # Not provided in API
             "Unemployment rate": student.Unemployment_rate,
             "Inflation rate": student.Inflation_rate,
             "GDP": student.GDP,
@@ -103,6 +124,8 @@ def predict(student: StudentFeatures, student_id: str = "STU001"):
         )
     
     except Exception as e:
+        import traceback
+        traceback.print_exc()
         raise HTTPException(status_code=500, detail=str(e))
 
 # ─── Batch Predict ───────────────────────────────────────
